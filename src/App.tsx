@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
+import { submitRsvp, getRsvpList } from './lib/firebase';
 
 // --- AUDIO SOUNDS ---
 const playSound = (type: 'hover' | 'click' | 'select' | 'start') => {
@@ -229,6 +230,11 @@ function App() {
   const [rsvpStatus, setRsvpStatus] = useState<'hadir' | 'tidak' | null>(null);
   const [menuCursor, setMenuCursor] = useState(0);
   const [musicStarted, setMusicStarted] = useState(false);
+  const [rsvpName, setRsvpName] = useState('');
+  const [rsvpMessage, setRsvpMessage] = useState('');
+  const [rsvpSubmitting, setRsvpSubmitting] = useState(false);
+  const [rsvpList, setRsvpList] = useState<Array<{ id: string; nama?: string; ucapan?: string; status?: string }>>([]);
+  const [showRsvpForm, setShowRsvpForm] = useState(false);
 
   // Simulasi Loading Screen
   useEffect(() => {
@@ -247,10 +253,38 @@ function App() {
     }
   }, [gameState]);
 
+  // Load RSVP list from Firestore
+  useEffect(() => {
+    if (gameState === 'main') {
+      getRsvpList().then(setRsvpList).catch(console.error);
+    }
+  }, [gameState, rsvpStatus]);
+
   // Handle RSVP Menu Selection
   const handleRsvpSelect = (choice: 'hadir' | 'tidak') => {
     playSound('select');
-    setRsvpStatus(choice);
+    setShowRsvpForm(true);
+    setMenuCursor(choice === 'hadir' ? 0 : 1);
+  };
+
+  // Submit RSVP to Firestore
+  const handleRsvpSubmit = async (choice: 'hadir' | 'tidak') => {
+    if (!rsvpName.trim()) return;
+    setRsvpSubmitting(true);
+    try {
+      await submitRsvp({
+        nama: rsvpName.trim(),
+        ucapan: rsvpMessage.trim(),
+        status: choice,
+      });
+      playSound('select');
+      setRsvpStatus(choice);
+      setShowRsvpForm(false);
+    } catch (err) {
+      console.error('Failed to submit RSVP:', err);
+    } finally {
+      setRsvpSubmitting(false);
+    }
   };
 
   const handleStart = () => {
@@ -448,30 +482,68 @@ function App() {
                   <p className="mt-2 text-[10px] text-[#f5e6d3]">Apakah Anda akan bergabung dalam party ini?</p>
                 </div>
 
-                {!rsvpStatus ? (
+                {!rsvpStatus && !showRsvpForm ? (
                   <div className="flex">
                     <div className="w-1/2 flex flex-col space-y-4">
-                      <button 
+                      <button
                         className="flex items-center text-left hover:text-[#d4af37] transition-colors text-[#f5e6d3]"
                         onMouseEnter={() => { setMenuCursor(0); handleHover(); }}
-                        onClick={() => { setMenuCursor(0); handleRsvpSelect('hadir'); }}
+                        onClick={() => handleRsvpSelect('hadir')}
                       >
                         <span className="w-4 inline-block">{menuCursor === 0 ? '▶' : ''}</span>
                         HADIR
                       </button>
-                      <button 
+                      <button
                         className="flex items-center text-left hover:text-[#d4af37] transition-colors text-[#f5e6d3]"
                         onMouseEnter={() => { setMenuCursor(1); handleHover(); }}
-                        onClick={() => { setMenuCursor(1); handleRsvpSelect('tidak'); }}
+                        onClick={() => handleRsvpSelect('tidak')}
                       >
                         <span className="w-4 inline-block">{menuCursor === 1 ? '▶' : ''}</span>
                         TIDAK HADIR
                       </button>
                     </div>
                     <div className="w-1/2 border-l-2 border-[#f5e6d3]/50 pl-4 text-[8px] text-[#f5e6d3]/70 flex items-center">
-                      {menuCursor === 0 
-                        ? "Pilih ini untuk mengkonfirmasi kehadiran Anda di acara dan menerima item suvenir." 
+                      {menuCursor === 0
+                        ? "Pilih ini untuk mengkonfirmasi kehadiran Anda di acara dan menerima item suvenir."
                         : "Pilih ini jika Anda memiliki quest lain pada hari tersebut."}
+                    </div>
+                  </div>
+                ) : showRsvpForm && !rsvpStatus ? (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[8px] text-[#7dd3c0] block mb-1">NAMA PLAYER:</label>
+                      <input
+                        type="text"
+                        value={rsvpName}
+                        onChange={(e) => setRsvpName(e.target.value)}
+                        placeholder="Masukkan nama..."
+                        className="w-full bg-[#0d1f1a] border-2 border-[#f5e6d3]/50 text-[#f5e6d3] px-2 py-1 text-[10px] pixel-font focus:border-[#7dd3c0] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[8px] text-[#7dd3c0] block mb-1">UCAPAN & DOA:</label>
+                      <textarea
+                        value={rsvpMessage}
+                        onChange={(e) => setRsvpMessage(e.target.value)}
+                        placeholder="Tulis ucapan..."
+                        rows={3}
+                        className="w-full bg-[#0d1f1a] border-2 border-[#f5e6d3]/50 text-[#f5e6d3] px-2 py-1 text-[10px] pixel-font focus:border-[#7dd3c0] outline-none resize-none"
+                      />
+                    </div>
+                    <div className="flex space-x-2 pt-1">
+                      <button
+                        onClick={() => handleRsvpSubmit(menuCursor === 0 ? 'hadir' : 'tidak')}
+                        disabled={rsvpSubmitting || !rsvpName.trim()}
+                        className="flex-1 bg-[#2d5a4a] border-2 border-[#7dd3c0] text-[#f5e6d3] py-1 text-[10px] hover:bg-[#3d7a5a] transition disabled:opacity-50"
+                      >
+                        {rsvpSubmitting ? 'MENGIRIM...' : menuCursor === 0 ? '[ KONFIRMASI HADIR ]' : '[ KONFIRMASI TIDAK HADIR ]'}
+                      </button>
+                      <button
+                        onClick={() => { setShowRsvpForm(false); handleClick(); }}
+                        className="bg-[#0d1f1a] border-2 border-[#f5e6d3]/30 text-[#f5e6d3]/50 px-2 py-1 text-[10px] hover:text-[#f5e6d3] transition"
+                      >
+                        BATAL
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -487,8 +559,8 @@ function App() {
                         <p className="text-[#f5e6d3]">Terima kasih atas konfirmasinya. Doa restu Anda sangat berarti bagi kami.</p>
                       </>
                     )}
-                    <button 
-                      onClick={() => { handleClick(); setRsvpStatus(null); }}
+                    <button
+                      onClick={() => { handleClick(); setRsvpStatus(null); setRsvpName(''); setRsvpMessage(''); }}
                       className="mt-6 text-[#f5e6d3]/50 hover:text-[#f5e6d3] text-[8px]"
                     >
                       [ UBAH PILIHAN ]
@@ -496,6 +568,31 @@ function App() {
                   </div>
                 )}
               </DialogBox>
+
+              {/* Ucapan / Guest Book */}
+              {rsvpList.length > 0 && (
+                <DialogBox className="border-[#7dd3c0]">
+                  <div className="flex items-center mb-4 border-b-2 border-[#7dd3c0] pb-2">
+                    <PixelHeart className="w-5 h-5 mr-2" />
+                    <h3 className="text-[#7dd3c0]">PAPAN UCAPAN</h3>
+                  </div>
+                  <div className="space-y-3 max-h-48 overflow-y-auto custom-scrollbar">
+                    {rsvpList.map((entry) => (
+                      <div key={entry.id} className="border-b border-[#f5e6d3]/20 pb-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#d4af37] text-[10px]">{entry.nama}</span>
+                          <span className={`text-[8px] ${entry.status === 'hadir' ? 'text-[#7dd3c0]' : 'text-[#e8b4b8]'}`}>
+                            {entry.status === 'hadir' ? 'HADIR' : 'TIDAK HADIR'}
+                          </span>
+                        </div>
+                        {entry.ucapan && (
+                          <p className="text-[8px] text-[#f5e6d3]/70 mt-1">"{entry.ucapan}"</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </DialogBox>
+              )}
 
               {/* Footer */}
               <div className="text-center pt-8 pb-4">
